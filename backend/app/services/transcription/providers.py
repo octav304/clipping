@@ -17,6 +17,21 @@ S = get_settings()
 
 
 # ----------------------------------------------------------- local faster-whisper
+def load_wav_16k(path: Path):
+    """The 16 kHz mono 16-bit WAV that media.extract_audio_wav writes, as float32 samples in [-1, 1]; None if it is anything else."""
+    import wave
+
+    import numpy as np
+    try:
+        with wave.open(str(path), "rb") as w:
+            if w.getnchannels() != 1 or w.getframerate() != 16000 or w.getsampwidth() != 2:
+                return None
+            raw = w.readframes(w.getnframes())
+    except (wave.Error, EOFError, OSError):
+        return None
+    return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+
+
 class FasterWhisperProvider:
     name = "faster-whisper"
     _model = None
@@ -72,7 +87,10 @@ class FasterWhisperProvider:
     def transcribe(self, audio: Path, *, language, duration, ctx) -> TranscriptResult:
         model = self._load(ctx)
         lang = None if language in (None, "", "auto") else language
-        segs_iter, info = model.transcribe(str(audio), language=lang, word_timestamps=True, vad_filter=True,
+        # Our own 16 kHz mono WAV is handed over as samples, so faster-whisper never needs PyAV to decode it
+        # (a PyAV/faster-whisper version mismatch broke exactly that path in the Windows build).
+        samples = load_wav_16k(audio)
+        segs_iter, info = model.transcribe(samples if samples is not None else str(audio), language=lang, word_timestamps=True, vad_filter=True,
                                            beam_size=5, condition_on_previous_text=False)
         ctx.log(f"detected language: {info.language} (p={info.language_probability:.2f})")
         segs: list[dict[str, Any]] = []
