@@ -101,6 +101,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ALLOW_NONCOMMERCIAL_MODELS: ${{ inputs.allow_noncommercial_models && '1' || '' }}
+      - name: Smoke test the packaged app (fast feedback; prints the app logs)
+        shell: pwsh
+        run: python packaging/ci/smoke_staged.py C:\cfb\electron\ClipFactory-win32-x64 C:\cfb\models
       - name: Installer files
         shell: pwsh
         run: Get-ChildItem C:\cfout | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize
@@ -155,6 +158,14 @@ jobs:
         run: python packaging/ci/verify_installed.py --installer-dir C:\installer --out C:\verify-out
         env:
           PYTHONUTF8: "1"
+      - name: Show the app logs in this log (so failures can be diagnosed without downloading anything)
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem C:\verify-out\app-logs -Filter *.log -ErrorAction SilentlyContinue) {
+            "==== $($f.Name) (last 120 lines) ===="; Get-Content $f.FullName -Tail 120
+          }
+          if (Test-Path C:\verify-out\verification.md) { Get-Content C:\verify-out\verification.md }
       - name: Upload the verification report
         if: always()
         uses: actions/upload-artifact@v4

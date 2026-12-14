@@ -217,7 +217,7 @@ class App:
         self.pw = self.browser = self.page = None
         self.origin = ""
 
-    def launch(self, timeout=900):
+    def launch(self, timeout=420):
         from playwright.sync_api import sync_playwright
         exe = self.install / "ClipFactory.exe"
         self.proc = subprocess.Popen([str(exe), f"--remote-debugging-port={CDP_PORT}"], env=self.env, cwd=str(self.install),
@@ -241,7 +241,11 @@ class App:
                 last = repr(e)[:120]
                 self.browser = None
             time.sleep(1)
-        raise Fail(f"main window did not appear within {timeout}s (last page: {last}); see desktop.log")
+        try:
+            tail = (Path(os.environ["APPDATA"]) / "ClipFactory/data/logs/desktop.log").read_text(errors="ignore")[-2500:]
+        except OSError:
+            tail = "(no desktop.log)"
+        raise Fail(f"main window did not appear within {timeout}s (last page: {last}). desktop.log tail: {tail}")
 
     def detach(self):
         for c in (self.browser, ):
