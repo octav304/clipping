@@ -192,6 +192,9 @@ def build_ffmpeg(work: Path) -> Path:
 
 def build_models(work: Path, llm: str, llama_tag: str, cuda_llama: bool) -> Path:
     models = work / "models"
+    shutil.rmtree(models, ignore_errors=True)
+    models.mkdir(parents=True)
+    shutil.copy2(ROOT / "models" / "manifest.json", models / "manifest.json")   # fetch_assets and the installed app both read it from here
     cmd = [sys.executable, ROOT / "packaging" / "fetch_assets.py", "--models-dir", models, "--target", "win", "--parts", "llama,llm,whisper", "--llm", llm]
     if llama_tag:
         cmd += ["--llama-tag", llama_tag]
