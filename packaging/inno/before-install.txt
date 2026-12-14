@@ -1,0 +1,11 @@
+Clip Factory runs entirely on this computer.
+
+ - No account, no API keys, no internet connection is needed after installation. Your videos are never uploaded.
+ - Setup installs the program together with its AI components (speech recognition and the moment-detection model).
+   That is why it is large and delivered as several files (ClipFactory-Setup.exe and ClipFactory-Setup-1.bin, -2.bin ...).
+   Keep all of them in the same folder while installing.
+ - Your campaigns and projects are stored in %APPDATA%\ClipFactory and are kept when you update or uninstall
+   (the uninstaller asks before deleting them).
+
+Included third-party software and model licences are listed in THIRD_PARTY_NOTICES.txt in the installation folder.
+Use of the bundled language model is subject to its own terms (see that file).

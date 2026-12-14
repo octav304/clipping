@@ -1,0 +1,223 @@
+# Builds ClipFactory-Setup.exe on a Windows runner, then installs it on a SECOND, fresh runner and exercises the installed app
+# end to end (offline). The installer is published as the "ClipFactory-Setup-VERIFIED" artifact only if every critical check passes.
+name: Build and verify Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      llm:
+        description: "Bundled language model id from models/manifest.json (empty = manifest default)"
+        required: false
+        default: ""
+      cuda_whisper:
+        description: "Bundle NVIDIA cuBLAS/cuDNN so Whisper can use a GPU (adds ~1.5 GB)"
+        type: boolean
+        default: true
+      cuda_llama:
+        description: "Bundle the llama.cpp CUDA build so the language model can use an NVIDIA GPU"
+        type: boolean
+        default: true
+      allow_noncommercial_models:
+        description: "I accept the licence of a non-commercial model (only needed for qwen2.5-3b-instruct)"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write      # only used to attach the verified installer to a release for tag builds
+  actions: write       # lets the publish job delete the unverified artifact to save storage
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    name: Unit tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-liberation
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt pytest scikit-image pillow
+          python -m pytest -q tests --ignore=tests/e2e.py -W ignore::DeprecationWarning
+      - name: Desktop shell tests
+        working-directory: desktop
+        run: node --test "test/*.test.js"
+      - name: Frontend type-check and build
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+  build:
+    name: Build installer (Windows)
+    needs: unit-tests
+    runs-on: windows-2022
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Disk space
+        shell: pwsh
+        run: |
+          $free = (Get-PSDrive C).Free / 1GB
+          "Free on C: $([math]::Round($free,1)) GB"
+          if ($free -lt 35) { throw "Not enough disk space to build (need ~35 GB, have $free GB)" }
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { throw 'Inno Setup was not installed' }
+      - name: Python packages used by the build scripts
+        run: pip install huggingface_hub faster-whisper pillow
+      - name: Pre-flight - every download the build needs must exist
+        shell: pwsh
+        run: python packaging/preflight_urls.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LLM_ID: ${{ inputs.llm }}
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $args = @('packaging/build_windows.py','--work','C:\cfb','--out','C:\cfout')
+          if ('${{ inputs.llm }}' -ne '') { $args += @('--llm','${{ inputs.llm }}') }
+          if ('${{ inputs.cuda_whisper }}' -eq 'false') { $args += '--no-cuda-whisper' }
+          if ('${{ inputs.cuda_llama }}' -eq 'false') { $args += '--no-cuda-llama' }
+          python @args
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALLOW_NONCOMMERCIAL_MODELS: ${{ inputs.allow_noncommercial_models && '1' || '' }}
+      - name: Installer files
+        shell: pwsh
+        run: Get-ChildItem C:\cfout | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize
+      - name: Upload (unverified) installer for the verification job
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipFactory-Setup-UNVERIFIED
+          path: |
+            C:\cfout\ClipFactory-Setup.exe
+            C:\cfout\ClipFactory-Setup-*.bin
+            C:\cfout\SHA256SUMS.txt
+            C:\cfout\build-manifest.json
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload update installer and feed entry
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipFactory-Update-UNVERIFIED
+          path: |
+            C:\cfout\ClipFactory-Update-*.exe
+            C:\cfout\latest.json
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  verify:
+    name: Install and test on a fresh Windows runner
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4          # only for the test driver; the app under test comes from the artifact
+      - uses: actions/setup-python@v5      # the DRIVER's Python; the app is started with a sanitised environment that cannot see it
+        with: { python-version: "3.12" }
+      - name: Test driver dependencies
+        run: pip install playwright psutil
+      - name: Make the runner behave like a normal PC for the test
+        shell: pwsh
+        run: |
+          # Real-time virus scanning of ~7 GB of model files makes CI take hours; it is not what is being tested.
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          $free = (Get-PSDrive C).Free / 1GB; "Free on C: $([math]::Round($free,1)) GB"
+          if ($free -lt 30) { throw "Not enough disk space to install and test ($free GB)" }
+      - name: Download the installer
+        uses: actions/download-artifact@v4
+        with:
+          name: ClipFactory-Setup-UNVERIFIED
+          path: C:\installer
+      - name: Install, launch and test the installed application
+        shell: pwsh
+        run: python packaging/ci/verify_installed.py --installer-dir C:\installer --out C:\verify-out
+        env:
+          PYTHONUTF8: "1"
+      - name: Upload the verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-report
+          path: C:\verify-out
+          retention-days: 30
+          if-no-files-found: warn
+
+  publish:
+    name: Publish verified installer
+    needs: [build, verify]            # runs only if BOTH succeeded
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: ClipFactory-Setup-UNVERIFIED, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: ClipFactory-Update-UNVERIFIED, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: verification-report, path: dist/verification }
+      - name: Confirm the verification verdict
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          v = json.load(open("dist/verification/verification.json"))
+          print(v["verdict"])
+          sys.exit(0 if v["verdict"] == "VERIFIED" and not v["dry_run"] and all(r["ok"] for r in v["results"] if r["critical"]) else 1)
+          PY
+      - name: Re-check the files against SHA256SUMS
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipFactory-Setup-VERIFIED
+          path: |
+            dist/ClipFactory-Setup.exe
+            dist/ClipFactory-Setup-*.bin
+            dist/SHA256SUMS.txt
+            dist/build-manifest.json
+            dist/verification/verification.md
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipFactory-Update-VERIFIED
+          path: |
+            dist/ClipFactory-Update-*.exe
+            dist/latest.json
+          compression-level: 0
+          retention-days: 30
+      - name: Delete the unverified copy (saves storage quota)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          for n in ClipFactory-Setup-UNVERIFIED ClipFactory-Update-UNVERIFIED; do
+            id=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq ".artifacts[] | select(.name==\"$n\") | .id")
+            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+          done
+      - name: Attach to the GitHub release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --title "Clip Factory ${{ github.ref_name }}" \
+            --notes "Verified by the clean-install workflow (see verification.md). Download ClipFactory-Setup.exe AND every ClipFactory-Setup-N.bin into the same folder, then run ClipFactory-Setup.exe." \
+            dist/ClipFactory-Setup.exe dist/ClipFactory-Setup-*.bin dist/ClipFactory-Update-*.exe dist/latest.json dist/SHA256SUMS.txt dist/verification/verification.md

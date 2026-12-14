@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "_comment": "Describes the AI components bundled with the installer. The build workflow downloads exactly these files; the app only ever reads them from disk. The LLM default is PROVISIONAL until the benchmark workflow has been run on Romanian transcripts (see docs/BENCHMARK.md).",
+  "whisper": {
+    "default": "large-v3-turbo",
+    "entries": {
+      "large-v3-turbo": {"dir": "whisper/large-v3-turbo", "approx_mb": 1650, "license": "MIT (OpenAI Whisper weights)"}
+    }
+  },
+  "llm": {
+    "default": "gemma-3-4b-it",
+    "bundle": ["gemma-3-4b-it"],
+    "entries": {
+      "gemma-3-4b-it": {
+        "repo": "bartowski/google_gemma-3-4b-it-GGUF", "file": "google_gemma-3-4b-it-Q4_K_M.gguf",
+        "approx_mb": 2490, "ctx": 8192, "layers": 34, "license": "Gemma Terms of Use (https://ai.google.dev/gemma/terms)",
+        "notes": "Strong multilingual (incl. Romanian) for its size."
+      },
+      "qwen2.5-7b-instruct": {
+        "repo": "bartowski/Qwen2.5-7B-Instruct-GGUF", "file": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+        "approx_mb": 4680, "ctx": 8192, "layers": 28, "license": "Apache-2.0",
+        "notes": "Better reasoning than 4B models; about twice as slow on CPU. Benchmark candidate."
+      },
+      "qwen2.5-3b-instruct": {
+        "repo": "Qwen/Qwen2.5-3B-Instruct-GGUF", "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+        "approx_mb": 2020, "ctx": 8192, "layers": 36, "license": "Qwen Research License (NON-COMMERCIAL) — do not ship in a commercial product",
+        "notes": "Benchmark baseline only."
+      }
+    }
+  },
+  "llama_cpp": {
+    "tag": "latest",
+    "cpu_dir": "llama/cpu",
+    "cuda_dir": "llama/cuda",
+    "server_exe": "llama-server.exe"
+  }
+}

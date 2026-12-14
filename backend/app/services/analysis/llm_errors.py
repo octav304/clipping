@@ -1,0 +1,2 @@
+class LLMUnavailable(RuntimeError):
+    pass

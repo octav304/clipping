@@ -1,0 +1,51 @@
+# Manual: measures how well the bundled local language models pick moments in YOUR Romanian transcripts, optionally against Claude/OpenAI.
+# Put transcripts (and, ideally, <name>.labels.json with the moments you would clip) in tools/benchmark/data/ first. See docs/BENCHMARK.md.
+name: Benchmark moment detection
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Local model ids to compare (comma separated, from models/manifest.json)"
+        default: "gemma-3-4b-it,qwen2.5-7b-instruct"
+      reference:
+        description: "Also run a cloud reference: anthropic, openai, both or none (needs the repository secret)"
+        default: "none"
+      max_minutes:
+        description: "Stop each model after this many minutes"
+        default: "120"
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install -r backend/requirements.txt huggingface_hub
+      - name: Fetch llama.cpp (Linux CPU) and the models to compare
+        env: { GITHUB_TOKEN: "${{ github.token }}", ALLOW_NONCOMMERCIAL_MODELS: "1" }
+        run: |
+          python packaging/fetch_assets.py --models-dir models --target linux --parts llama
+          for m in $(echo "${{ inputs.models }}" | tr ',' ' '); do
+            python packaging/fetch_assets.py --models-dir models --target linux --parts llm --llm "$m"
+          done
+      - name: Check there is data to benchmark
+        run: |
+          n=$(ls tools/benchmark/data/*.srt tools/benchmark/data/*.vtt tools/benchmark/data/*.json 2>/dev/null | grep -v labels | wc -l)
+          echo "transcripts: $n"; [ "$n" -ge 1 ] || { echo "Add transcripts to tools/benchmark/data/ first"; exit 1; }
+      - name: Run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          ref=""
+          case "${{ inputs.reference }}" in anthropic) ref="anthropic";; openai) ref="openai";; both) ref="anthropic,openai";; esac
+          cd backend
+          python ../tools/benchmark/run_benchmark.py --data ../tools/benchmark/data --models-dir ../models \
+            --local "${{ inputs.models }}" ${ref:+--reference "$ref"} --max-minutes "${{ inputs.max_minutes }}" --out ../benchmark-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: benchmark-report, path: benchmark-out, retention-days: 90 }

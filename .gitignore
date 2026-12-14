@@ -1,0 +1,21 @@
+.venv/
+node_modules/
+frontend/.next/
+frontend/out/
+data/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+backend/assets/models/*.onnx
+
+# built / downloaded, never committed (the build workflow fetches them)
+backend/static/
+models/llm/
+models/whisper/
+models/llama/
+models/files.sha256.json
+models/build-info.json
+desktop/dist/
+benchmark-out/

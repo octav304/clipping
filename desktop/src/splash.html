@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Clip Factory</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<style>
+  :root{color-scheme:dark}
+  html,body{margin:0;height:100%;background:#0b0b0d;color:#ececf1;font:14px/1.5 "Segoe UI",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+  .wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;-webkit-app-region:drag}
+  .logo{width:64px;height:64px;border-radius:16px;background:linear-gradient(135deg,#34d399,#059669);display:grid;place-items:center;font-weight:800;font-size:28px;color:#04110b}
+  h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.2px}
+  .bar{width:280px;height:4px;border-radius:4px;background:#1e1e23;overflow:hidden}
+  .bar i{display:block;height:100%;width:30%;background:#34d399;border-radius:4px;animation:slide 1.3s ease-in-out infinite}
+  .bar.done i{animation:none;width:100%}
+  @keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+  #msg{min-height:20px;color:#9a9aa5;font-size:13px;text-align:center;max-width:380px}
+  .err{display:none;flex-direction:column;align-items:center;gap:12px;max-width:440px;text-align:center}
+  .err h2{margin:0;font-size:16px;color:#f87171}
+  .err pre{margin:0;max-height:120px;overflow:auto;text-align:left;background:#141418;border:1px solid #2a2a31;border-radius:8px;padding:10px;font:11px/1.4 Consolas,monospace;color:#c9c9d1;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+  .row{display:flex;gap:8px;-webkit-app-region:no-drag}
+  button{background:#1b1b20;color:#ececf1;border:1px solid #33333b;border-radius:8px;padding:7px 14px;font:inherit;cursor:pointer}
+  button:hover{background:#25252c} button.p{background:#34d399;color:#04110b;border-color:#34d399;font-weight:600}
+</style></head>
+<body><div class="wrap">
+  <div class="logo">C</div><h1>Clip Factory</h1>
+  <div class="bar" id="bar"><i></i></div><div id="msg">Starting…</div>
+  <div class="err" id="err"><h2 id="etitle">Clip Factory could not start</h2><div id="ebody"></div><pre id="edetail"></pre>
+    <div class="row"><button class="p" id="retry">Try again</button><button id="diag">Save diagnostics</button><button id="logs">Open logs folder</button><button id="quit">Quit</button></div></div>
+</div>
+<script>
+  const $=(i)=>document.getElementById(i);
+  window.shell.onStatus((s)=>{
+    if(s.error){ $('bar').style.display='none'; $('msg').style.display='none'; $('err').style.display='flex';
+      $('etitle').textContent=s.title||'Clip Factory could not start'; $('ebody').textContent=s.error; $('edetail').textContent=s.detail||''; $('edetail').style.display=s.detail?'block':'none'; return; }
+    $('err').style.display='none'; $('bar').style.display='block'; $('msg').style.display='block'; $('msg').textContent=s.text||'';
+  });
+  $('retry').onclick=()=>window.shell.action('retry'); $('diag').onclick=()=>window.shell.action('diagnostics');
+  $('logs').onclick=()=>window.shell.action('logs'); $('quit').onclick=()=>window.shell.action('quit');
+</script></body></html>

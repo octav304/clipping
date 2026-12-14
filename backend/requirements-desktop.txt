@@ -1,0 +1,13 @@
+# What the Windows installer bundles (installed with --only-binary into the embedded Python). The cloud SDKs (anthropic, openai) are
+# deliberately absent: the desktop app is offline and uses the bundled models only.
+fastapi>=0.110
+uvicorn>=0.29
+sqlalchemy>=2.0
+pydantic>=2.6
+pydantic-settings>=2.2
+python-multipart>=0.0.9
+httpx>=0.27
+numpy>=1.26
+opencv-python-headless>=4.8,<5
+faster-whisper>=1.0
+psutil>=5.9
