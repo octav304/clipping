@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds the Windows installer. Runs on a Windows machine (the GitHub Actions workflow does this); needs network access, Python 3.12,
-Node.js 20+, and Inno Setup 6 (iscc.exe) on PATH.
+Node.js 22+, and Inno Setup 6 (iscc.exe) on PATH.
 
     python packaging/build_windows.py --work D:\\cf-build --out D:\\cf-out [--no-cuda-whisper] [--llm gemma-3-4b-it] [--update-feed URL]
 
