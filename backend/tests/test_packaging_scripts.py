@@ -71,3 +71,20 @@ def test_integrity_list_is_written_and_verified_by_the_app(tmp_path, monkeypatch
     assert "wrong size: llm/m.gguf" in models.verify()["problems"]
     (md / "llm" / "m.gguf").unlink()
     assert "missing: llm/m.gguf" in models.verify()["problems"]
+
+
+def test_dll_only_runtime_archive_merges_next_to_the_engine(tmp_path):
+    engine = tmp_path / "engine.zip"
+    with zipfile.ZipFile(engine, "w") as z:
+        z.writestr("build/bin/llama-server.exe", b"exe")
+        z.writestr("build/bin/ggml-cuda.dll", b"dll1")
+    rt = tmp_path / "cudart.zip"
+    with zipfile.ZipFile(rt, "w") as z:                      # the real cudart archive holds only DLLs, no llama-server.exe
+        z.writestr("cudart64_12.dll", b"dll2")
+        z.writestr("cublas64_12.dll", b"dll3")
+    dest = tmp_path / "cuda"
+    fa.extract_flat(engine, dest, "llama-server.exe")
+    with pytest.raises(fa.FetchError):
+        fa.extract_flat(rt, tmp_path / "other", "llama-server.exe")   # an engine archive without the exe is still an error
+    fa.extract_flat(rt, dest, "llama-server.exe", libs_only=True)
+    assert sorted(p.name for p in dest.iterdir()) == ["cublas64_12.dll", "cudart64_12.dll", "ggml-cuda.dll", "llama-server.exe"]

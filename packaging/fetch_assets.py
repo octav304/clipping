@@ -59,7 +59,7 @@ def download(url: str, dest: Path) -> None:
         shutil.copyfileobj(r, f, 1 << 20)
 
 
-def extract_flat(archive: Path, dest: Path, exe: str) -> Path:
+def extract_flat(archive: Path, dest: Path, exe: str, libs_only: bool = False) -> Path:
     """Extract a llama.cpp archive so that `exe` and its DLLs/.so files sit directly in dest (zips nest them under build/bin)."""
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
@@ -74,6 +74,13 @@ def extract_flat(archive: Path, dest: Path, exe: str) -> Path:
             import tarfile
             with tarfile.open(archive) as z:
                 z.extractall(tmp, filter="data")
+        if libs_only:   # e.g. the CUDA runtime zip: just DLLs, merged next to the engine
+            files = [p for p in tmp.rglob("*") if p.is_file()]
+            if not files:
+                raise FetchError(f"{archive.name} is empty")
+            for p in files:
+                shutil.copy2(p, dest / p.name)
+            return dest
         found = next((p for p in tmp.rglob(exe)), None)
         if not found:
             raise FetchError(f"{exe} not found inside {archive.name}")
@@ -121,12 +128,12 @@ def fetch_llama(models_dir: Path, target: str, tag: str | None, want_cuda: bool)
         for backend, dest, kinds in jobs:
             if dest.exists():
                 shutil.rmtree(dest)
-            for kind in kinds:
+            for kind in kinds:   # engine first, then (for CUDA) the runtime DLLs merged into the same folder
                 name = pick_asset(names, target, kind)
                 print(f"[llama.cpp {rel['tag_name']}] {backend}: {name}", flush=True)
                 arc = Path(t) / name
                 download(urls[name], arc)
-                extract_flat(arc, dest, exe)
+                extract_flat(arc, dest, exe, libs_only=(kind == "cudart"))
             if not (dest / exe).is_file():
                 raise FetchError(f"{dest / exe} missing after extraction")
             out[backend] = name
