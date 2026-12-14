@@ -224,28 +224,57 @@ class App:
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.pw = sync_playwright().start()
         t0, last = time.time(), None
+        import urllib.request
         while time.time() - t0 < timeout:
             if self.proc.poll() is not None:
                 raise Fail(f"ClipFactory.exe exited early with code {self.proc.returncode}")
             try:
-                if not self.browser:
-                    self.browser = self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}")
-                for ctx in self.browser.contexts:
-                    for pg in ctx.pages:
-                        if re.match(r"http://127\.0\.0\.1:\d+/", pg.url):
-                            self.page, self.origin = pg, re.match(r"(http://127\.0\.0\.1:\d+)", pg.url).group(1)
-                            pg.wait_for_load_state("domcontentloaded")
-                            return
-                        last = pg.url
+                # Ask Chromium itself which windows exist (does not depend on Playwright's bookkeeping)
+                targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{CDP_PORT}/json", timeout=5))
+                last = [(t["type"], t["url"][:90]) for t in targets]
+                if self.attach(targets):
+                    return
+                if any(t["type"] == "page" and re.match(r"http://127\.0\.0\.1:\d+/", t["url"]) for t in targets):
+                    last = f"Chromium lists the app window but Playwright could not attach to it; targets: {last}"
             except Exception as e:  # noqa: BLE001
-                last = repr(e)[:120]
+                last = repr(e)[:160]
                 self.browser = None
-            time.sleep(1)
+            time.sleep(2)
         try:
-            tail = (Path(os.environ["APPDATA"]) / "ClipFactory/data/logs/desktop.log").read_text(errors="ignore")[-2500:]
+            tail = (Path(os.environ["APPDATA"]) / "ClipFactory/data/logs/desktop.log").read_text(errors="ignore")[-1500:]
         except OSError:
             tail = "(no desktop.log)"
-        raise Fail(f"main window did not appear within {timeout}s (last page: {last}). desktop.log tail: {tail}")
+        raise Fail(f"main window not usable within {timeout}s (windows seen: {last}). desktop.log tail: {tail}")
+
+    def attach(self, targets=None) -> bool:
+        """Find the main window (http://127.0.0.1:<port>/) through Playwright; reconnect once if Playwright's view is stale."""
+        import urllib.request
+        if targets is None:
+            targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{CDP_PORT}/json", timeout=5))
+        if not any(t["type"] == "page" and re.match(r"http://127\.0\.0\.1:\d+/", t["url"]) for t in targets):
+            return False
+        if not self.pw:
+            from playwright.sync_api import sync_playwright
+            self.pw = sync_playwright().start()
+        for _ in range(2):          # second pass = fresh connection, which attaches to windows that already exist
+            if not self.browser:
+                self.browser = self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}")
+            for ctx in self.browser.contexts:
+                for pg in ctx.pages:
+                    try:
+                        href = pg.evaluate("location.href")
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if re.match(r"http://127\.0\.0\.1:\d+/", href):
+                        self.page, self.origin = pg, re.match(r"(http://127\.0\.0\.1:\d+)", href).group(1)
+                        pg.wait_for_load_state("domcontentloaded")
+                        return True
+            try:
+                self.browser.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.browser = None
+        return False
 
     def detach(self):
         for c in (self.browser, ):
@@ -651,18 +680,10 @@ def run_real(a) -> bool:
             def recovered():
                 try:
                     app.detach()
-                    app.launch_attach = None
-                    from playwright.sync_api import sync_playwright
-                    app.pw = sync_playwright().start()
-                    app.browser = app.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}")
-                    for ctx in app.browser.contexts:
-                        for pg in ctx.pages:
-                            if re.match(r"http://127\.0\.0\.1:\d+/", pg.url):
-                                app.page, app.origin = pg, re.match(r"(http://127\.0\.0\.1:\d+)", pg.url).group(1)
-                                return app.api("GET", "/api/campaigns", expect=200) is not None
+                    return app.attach() and app.api("GET", "/api/campaigns", expect=200) is not None
                 except Exception:  # noqa: BLE001
                     app.detach()
-                return False
+                    return False
             wait_for(recovered, "the engine to come back", 300, 5.0)
             check(len(app.api("GET", "/api/clips")) >= 1, "data not available after engine restart")
         with step("A hard-killed app resumes unfinished jobs on the next start", critical=True):
