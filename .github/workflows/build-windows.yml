@@ -17,6 +17,10 @@ on:
         description: "Bundle the llama.cpp CUDA build so the language model can use an NVIDIA GPU"
         type: boolean
         default: true
+      reuse_run_id:
+        description: "Re-test the installer built by this earlier run id instead of building again (saves ~40 min when only the test changed)"
+        required: false
+        default: ""
       allow_noncommercial_models:
         description: "I accept the licence of a non-commercial model (only needed for qwen2.5-3b-instruct)"
         type: boolean
@@ -62,6 +66,7 @@ jobs:
 
   build:
     name: Build installer (Windows)
+    if: ${{ inputs.reuse_run_id == '' }}
     needs: unit-tests
     runs-on: windows-2022
     timeout-minutes: 300
@@ -132,7 +137,8 @@ jobs:
 
   verify:
     name: Install and test on a fresh Windows runner
-    needs: build
+    needs: [unit-tests, build]
+    if: ${{ always() && needs.unit-tests.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: windows-2022
     timeout-minutes: 300
     steps:
@@ -153,6 +159,8 @@ jobs:
         with:
           name: ClipFactory-Setup-UNVERIFIED
           path: C:\installer
+          run-id: ${{ inputs.reuse_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Install, launch and test the installed application
         shell: pwsh
         run: python packaging/ci/verify_installed.py --installer-dir C:\installer --out C:\verify-out
@@ -177,14 +185,15 @@ jobs:
 
   publish:
     name: Publish verified installer
-    needs: [build, verify]            # runs only if BOTH succeeded
+    needs: [build, verify]
+    if: ${{ always() && needs.verify.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: ClipFactory-Setup-UNVERIFIED, path: dist }
+        with: { name: ClipFactory-Setup-UNVERIFIED, path: dist, run-id: "${{ inputs.reuse_run_id || github.run_id }}", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
-        with: { name: ClipFactory-Update-UNVERIFIED, path: dist }
+        with: { name: ClipFactory-Update-UNVERIFIED, path: dist, run-id: "${{ inputs.reuse_run_id || github.run_id }}", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
         with: { name: verification-report, path: dist/verification }
       - name: Confirm the verification verdict

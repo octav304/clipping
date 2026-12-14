@@ -566,12 +566,16 @@ def run_real(a) -> bool:
             for exe in install.rglob("*.exe"):
                 if exe.name.lower().startswith("unins"):
                     continue
-                r = sh(["netsh", "advfirewall", "firewall", "add", "rule", f"name=CF-CI-BLOCK", "dir=out", "action=block", f"program={exe}", "enable=yes"])
+                # Block everything EXCEPT loopback: Windows applies an outbound block to 127.0.0.1 as well, which would cut the window off from its own engine.
+                r = sh(["netsh", "advfirewall", "firewall", "add", "rule", "name=CF-CI-BLOCK", "dir=out", "action=block", f"program={exe}", "enable=yes",
+                        "remoteip=0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255,::-::0,::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"])
                 check(r.returncode == 0, f"firewall rule for {exe.name}: {r.stdout.strip()[:200]}")
             probe_code = "import urllib.request,sys\ntry:\n  urllib.request.urlopen('https://pypi.org/simple/',timeout=15); print('REACHED')\nexcept Exception as e: print('BLOCKED',type(e).__name__)"
             r = sh([install / "python" / "python.exe", "-c", probe_code], env=env0, timeout=90)
             check("BLOCKED" in r.stdout, f"the bundled Python can still reach the internet: {r.stdout.strip()} {r.stderr.strip()[:200]}")
             control = sh([sys.executable, "-c", probe_code], timeout=90)
+            loop = sh([install / "python" / "python.exe", "-c", "import socket,threading\ns=socket.socket();s.bind(('127.0.0.1',0));s.listen(1);p=s.getsockname()[1]\nthreading.Thread(target=lambda:s.accept(),daemon=True).start()\nc=socket.create_connection(('127.0.0.1',p),timeout=10);print('LOOPBACK-OK')"], env=env0, timeout=60)
+            check("LOOPBACK-OK" in loop.stdout, f"the block rules also cut off localhost: {loop.stdout} {loop.stderr[-200:]}")
             results[-1]["detail"] = f"bundled Python: {r.stdout.strip()}; control (unblocked runner Python): {control.stdout.strip()}"
         ffmpeg, ffprobe = install / "ffmpeg" / "ffmpeg.exe", install / "ffmpeg" / "ffprobe.exe"
         with step("Create a test video containing real speech (bundled FFmpeg)"):
