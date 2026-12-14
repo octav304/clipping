@@ -83,9 +83,33 @@ def extract_flat(archive: Path, dest: Path, exe: str) -> Path:
     return dest / exe
 
 
+def find_release(tag: str | None, target: str, want_cuda: bool) -> dict:
+    """The newest llama.cpp release that really contains the files we need. "latest" is not trusted: it can be a pointer/nightly
+    release without binaries, so recent releases are scanned in order. Explain what was seen if nothing fits."""
+    base = "https://api.github.com/repos/ggml-org/llama.cpp/releases"
+    if tag and tag != "latest":
+        return _gh(f"{base}/tags/{tag}")
+    seen = []
+    for rel in _gh(f"{base}?per_page=40"):
+        if rel.get("draft"):
+            continue
+        names = [a["name"] for a in rel.get("assets", [])]
+        seen.append(f"{rel['tag_name']}({len(names)})")
+        try:
+            kinds = ["cpu"] + (["cuda", "cudart"] if want_cuda and target == "win" else [])
+            for k in kinds:
+                pick_asset(names, target, k)
+            return rel
+        except FetchError:
+            continue
+    sample = []
+    for rel in _gh(f"{base}?per_page=5"):
+        sample.append(f"{rel['tag_name']}: " + ", ".join(a["name"] for a in rel.get("assets", []))[:700])
+    raise FetchError("No recent llama.cpp release has the needed " + target + " files. Releases scanned: " + ", ".join(seen) + ". Newest assets: " + " | ".join(sample))
+
+
 def fetch_llama(models_dir: Path, target: str, tag: str | None, want_cuda: bool) -> dict:
-    api = "https://api.github.com/repos/ggml-org/llama.cpp/releases/" + (f"tags/{tag}" if tag and tag != "latest" else "latest")
-    rel = _gh(api)
+    rel = find_release(tag, target, want_cuda)
     names = [a["name"] for a in rel["assets"]]
     urls = {a["name"]: a["browser_download_url"] for a in rel["assets"]}
     exe = "llama-server.exe" if target == "win" else "llama-server"

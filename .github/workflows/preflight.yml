@@ -1,0 +1,14 @@
+# Quick check (about a minute): do all the downloads the installer build depends on still exist?
+name: Pre-flight downloads
+on: { workflow_dispatch: {} }
+jobs:
+  urls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install huggingface_hub faster-whisper pillow
+      - run: python packaging/preflight_urls.py
+        env: { GITHUB_TOKEN: "${{ github.token }}" }

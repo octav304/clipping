@@ -46,14 +46,13 @@ def main() -> int:
     head(f"https://huggingface.co/{_MODELS[wid]}/resolve/main/model.bin", f"Whisper weights {_MODELS[wid]}")
     head(bw.PY_EMBED_URL, "embeddable Python")
     # llama.cpp release must contain a Windows CPU build, a CUDA build and the CUDA runtime
-    tag = m["llama_cpp"].get("tag", "latest")
-    rel = fa._gh("https://api.github.com/repos/ggml-org/llama.cpp/releases/" + ("latest" if tag == "latest" else f"tags/{tag}"))
-    names = [a["name"] for a in rel["assets"]]
-    for kind in ("cpu", "cuda", "cudart"):
-        try:
+    try:
+        rel = fa.find_release(m["llama_cpp"].get("tag", "latest"), "win", True)
+        names = [a["name"] for a in rel["assets"]]
+        for kind in ("cpu", "cuda", "cudart"):
             print(f"ok   llama.cpp {rel['tag_name']} {kind}: {fa.pick_asset(names, 'win', kind)}")
-        except fa.FetchError as ex:
-            problems.append(str(ex))
+    except fa.FetchError as ex:
+        problems.append(str(ex))
     req = urllib.request.Request(bw.FFMPEG_RELEASE_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "clipfactory-build",
                                                                  **({"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {})})
     try:
