@@ -690,7 +690,7 @@ def run_real(a) -> bool:
             cid_clip = share["clip_id"]
             interrupted = False
             for attempt in range(4):
-                app.api("POST", f"/api/clips/{cid_clip}/render", {"force": True}, expect=[200, 201, 202])
+                app.api("POST", f"/api/clips/{cid_clip}/render?force=true", {}, expect=[200, 201, 202])
                 t0 = time.time()
                 while time.time() - t0 < 60:
                     jobs = app.api("GET", "/api/jobs?status=running&limit=20")
