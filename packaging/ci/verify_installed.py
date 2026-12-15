@@ -443,7 +443,7 @@ def run_workflow(app: App, strict: bool, video: Path, srt: Path | None, ffprobe:
         scores = [cd["score"] for cd in cands]
         if strict:
             check(not any("rules" in p for p in providers) and all(p.startswith("local") for p in providers), f"moments were not produced by the local model: {providers}")
-            check(sources == {"model"}, f"rationale sources: {sources}")
+            check(sources == {"local"}, f"rationale sources (must be the local model, never rules): {sources}")
             check(not all(s >= 95 for s in scores), f"scores look inflated: {scores}")
             check(cd["score_breakdown"].get("dimensions"), "no sub-scores recorded")
         share["candidates"] = len(cands)
