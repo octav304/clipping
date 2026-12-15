@@ -90,3 +90,11 @@ def test_preset_resolution_merges_without_mutating_defaults():
     assert changed["captions"]["size"] == 50 and changed["audio"]["normalize"] is False
     assert presets.resolve_settings()["captions"]["size"] == base["captions"]["size"]
     assert presets.apply_caption_preset(presets.resolve_settings(), "clean")["captions"] is not None
+
+
+def test_filtergraph_file_option_depends_on_ffmpeg_version():
+    from app.services import media
+    assert media.filter_complex_file_args("g.txt", major=6) == ["-filter_complex_script", "g.txt"]
+    assert media.filter_complex_file_args("g.txt", major=7) == ["-/filter_complex", "g.txt"]
+    assert media.filter_complex_file_args("g.txt", major=9) == ["-/filter_complex", "g.txt"]
+    assert media.filter_complex_file_args("g.txt", major=None)[0] == "-/filter_complex"   # unknown/git build: assume new

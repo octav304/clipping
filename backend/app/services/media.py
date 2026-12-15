@@ -108,6 +108,33 @@ def _time_to_sec(s: str) -> float:
         return 0.0
 
 
+_FFMPEG_MAJOR: int | None = None
+
+
+def ffmpeg_major() -> int | None:
+    """Major version of the configured FFmpeg (None when it cannot be told, e.g. a git-master build). Cached."""
+    global _FFMPEG_MAJOR
+    if _FFMPEG_MAJOR is None:
+        try:
+            out = subprocess.run([S.ffmpeg_bin, "-version"], capture_output=True, text=True, timeout=20).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        m = re.search(r"ffmpeg version n?(\d+)\.", out)
+        _FFMPEG_MAJOR = int(m.group(1)) if m else 0     # 0 = unknown
+    return _FFMPEG_MAJOR or None
+
+
+_DETECT = object()
+
+
+def filter_complex_file_args(path: str, major: object = _DETECT) -> list[str]:
+    """Read the filtergraph from a file. FFmpeg 7 added `-/filter_complex FILE` and removed `-filter_complex_script` in later releases;
+    FFmpeg 6 and older only know the old option. Unknown versions (git builds) are treated as new."""
+    if major is _DETECT:
+        major = ffmpeg_major()          # None when the version cannot be told
+    return ["-filter_complex_script", path] if isinstance(major, int) and major < 7 else ["-/filter_complex", path]
+
+
 def run_ffmpeg(args: list[str], *, ctx: JobContext | None = None, duration: float | None = None,
                progress_base: float = 0.0, progress_span: float = 1.0, label: str = "", cwd: Path | None = None) -> None:
     """Run FFmpeg, parse its `-progress` stream for *real* progress, support cancellation.

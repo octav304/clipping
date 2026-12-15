@@ -454,7 +454,7 @@ def render(ctx: JobContext, *, clip_id: int, source: Path, face_source: Path, st
                                            speech_lufs=speech_lufs)
         (tmp / "graph.txt").write_text(script, encoding="utf-8")
         tmp_out = out_path.with_suffix(".tmp.mp4")
-        args = [*inputs, "-filter_complex_script", "graph.txt",
+        args = [*inputs, *media.filter_complex_file_args("graph.txt"),
                 *maps, *encode_args(enc, out_fps, has_out_audio), "-t", f"{out_len:.3f}", str(tmp_out)]
         try:
             media.run_ffmpeg(args, ctx=ctx, duration=out_len, progress_base=0.16, progress_span=0.8, label="Rendering", cwd=tmp)
